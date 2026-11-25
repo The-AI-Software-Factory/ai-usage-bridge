@@ -21,11 +21,8 @@ discovery_prefix = "homeassistant"
 enabled = true
 credentials_path = '__USERPROFILE__\.claude\.credentials.json'
 interval_seconds = 300
-# El servicio renueva el token de Claude Code cuando ya venció y lo reescribe en
-# el archivo de credenciales. Necesario si usás Claude desde la app o la web y
-# no abrís Claude Code (terminal) seguido. Lo ajusta el instalador o el
-# configurador del menú Inicio.
-refresh_token_enabled = false
+# Solo lectura: el token lo renueva Claude Code cuando lo usás, o desde
+# "Renovar Claude" en el ícono de la bandeja.
 
 [codex]
 enabled = true

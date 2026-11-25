@@ -21,7 +21,7 @@ param(
     [string]$MqttUser,
     [string]$MqttPassword,
     [string]$MqttPasswordFile,
-    # "true"/"false": renovar automaticamente el token de Claude Code.
+    # Obsoleto desde 1.0.6 (el servicio ya no renueva el token de Claude); se acepta y se ignora.
     [string]$ClaudeRefresh,
     # El MSI registra su propia entrada en "Aplicaciones instaladas".
     # URL que abre la app de bandeja al hacer clic (por ejemplo, el dashboard de Home Assistant).
@@ -34,7 +34,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ServiceId = 'AIUsageBridge'
-$Version = '1.0.5'
+$Version = '1.0.6'
 $WinSWUrl = 'https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe'
 $WinSWSha256 = '05B82D46AD331CC16BDC00DE5C6332C1EF818DF8CEEFCD49C726553209B3A0DA'
 $Src = $PSScriptRoot
@@ -60,7 +60,7 @@ if (-not (Test-Admin)) {
 }
 
 # El MSI antepone "=" a cada valor para no pasar nunca argumentos vacios.
-foreach ($name in @('MqttHost', 'MqttPort', 'MqttUser', 'MqttPassword', 'ClaudeRefresh', 'DashboardUrl')) {
+foreach ($name in @('MqttHost', 'MqttPort', 'MqttUser', 'MqttPassword', 'DashboardUrl')) {
     $value = Get-Variable -Name $name -ValueOnly
     if ($value -and $value.StartsWith('=')) { Set-Variable -Name $name -Value $value.Substring(1) }
 }
@@ -215,12 +215,12 @@ try {
     icacls $config /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' | Out-Null
 
     $mqttArgs = @{ InstallDir = $InstallDir; PythonExe = $python; NoRestart = $true; Unattended = $true }
-    foreach ($k in @('MqttHost', 'MqttPort', 'MqttUser', 'MqttPassword', 'MqttPasswordFile', 'ClaudeRefresh', 'DashboardUrl')) {
+    foreach ($k in @('MqttHost', 'MqttPort', 'MqttUser', 'MqttPassword', 'MqttPasswordFile', 'DashboardUrl')) {
         $value = Get-Variable -Name $k -ValueOnly
         if ("$value" -ne '') { $mqttArgs[$k] = $value }
     }
     $hasHost = [regex]::IsMatch([IO.File]::ReadAllText($config), '(?m)^\s*host\s*=\s*"[^"]+"')
-    if ($mqttArgs.ContainsKey('MqttHost') -or $mqttArgs.ContainsKey('MqttPasswordFile') -or $mqttArgs.ContainsKey('ClaudeRefresh') -or $mqttArgs.ContainsKey('DashboardUrl')) {
+    if ($mqttArgs.ContainsKey('MqttHost') -or $mqttArgs.ContainsKey('MqttPasswordFile') -or $mqttArgs.ContainsKey('DashboardUrl')) {
         Write-Step 'Guardando los datos del broker MQTT'
         & (Join-Path $InstallDir 'configure.ps1') @mqttArgs
     } elseif (-not $hasHost -and -not $Unattended) {

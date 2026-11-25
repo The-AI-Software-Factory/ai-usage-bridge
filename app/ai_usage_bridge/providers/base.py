@@ -78,6 +78,10 @@ class Provider:
     def parse(self, raw: dict) -> dict:
         raise NotImplementedError
 
+    def overlay(self) -> dict:
+        """Campos que se actualizan siempre, aunque la lectura de uso falle."""
+        return {}
+
     def margin(self, state: dict) -> float | None:
         """Margen disponible 0-100 (cuanto más alto, más trabajo se le puede dar)."""
         values = [100.0 - state[k] for k, _ in self.windows if state.get(k) is not None]

@@ -135,7 +135,7 @@ def test_discovery_payloads():
     print(len(msgs), "entidades")
 
 
-# --- Renovación del token de Claude -------------------------------------------
+# --- Claude: solo lectura y vencimiento del login -------------------------------
 
 class _Resp:
     def __init__(self, status, body=None, headers=None):
@@ -146,81 +146,87 @@ class _Resp:
 
 
 class _FakeHttp:
-    def __init__(self, token_responses):
-        self.token_responses = dict(token_responses)
+    def __init__(self, status=200):
+        self.status = status
         self.posts, self.gets = [], []
 
     def post(self, url, **kw):
         self.posts.append(url)
-        return self.token_responses.get(url, _Resp(404))
+        raise AssertionError("el servicio no debe renovar tokens")
 
     def get(self, url, headers=None, **kw):
         self.gets.append(headers["Authorization"])
-        return _Resp(200, {"five_hour": {"utilization": 7, "resets_at": FUTURE}})
+        return _Resp(self.status, {"five_hour": {"utilization": 7, "resets_at": FUTURE}})
 
 
-def _expired_creds(tmp_path):
+def _creds(tmp_path, access="tok", expires_ms=None, login_days=20):
     path = tmp_path / ".credentials.json"
-    path.write_text(json.dumps({"claudeAiOauth": {
-        "accessToken": "old", "refreshToken": "r1", "expiresAt": 1000,
-        "subscriptionType": "max", "scopes": ["user:inference"]}, "otro": 1}))
+    oauth = {"accessToken": access, "refreshToken": "r1", "subscriptionType": "max",
+             "expiresAt": expires_ms if expires_ms is not None else int((time.time() + 3600) * 1000)}
+    if login_days is not None:
+        oauth["refreshTokenExpiresAt"] = int((time.time() + login_days * 86400) * 1000)
+    path.write_text(json.dumps({"claudeAiOauth": oauth}))
     return path
 
 
-def test_claude_refresh_ok(tmp_path):
-    from ai_usage_bridge.providers.claude import TOKEN_URLS
-    path = _expired_creds(tmp_path)
-    http = _FakeHttp({TOKEN_URLS[0]: _Resp(200, {"access_token": "new", "refresh_token": "r2", "expires_in": 28800})})
-    p = ClaudeProvider({"credentials_path": str(path), "refresh_token_enabled": True}, http)
+def test_claude_reads_without_writing(tmp_path):
+    path = _creds(tmp_path)
+    before = path.read_bytes()
+    http = _FakeHttp()
+    p = ClaudeProvider({"credentials_path": str(path)}, http)
     st = p.parse(p.fetch_raw())
-    assert st["h5_used"] == 7.0 and http.gets == ["Bearer new"]
-    saved = json.loads(path.read_text())
-    assert saved["claudeAiOauth"]["accessToken"] == "new" and saved["claudeAiOauth"]["refreshToken"] == "r2"
-    assert saved["claudeAiOauth"]["scopes"] == ["user:inference"] and saved["otro"] == 1
-    assert saved["claudeAiOauth"]["expiresAt"] > time.time() * 1000
+    assert st["h5_used"] == 7.0 and http.gets == ["Bearer tok"]
+    over = p.overlay()
+    assert 19.9 <= over["login_days_left"] <= 20.0 and over["login_expires"]
+    assert path.read_bytes() == before
 
 
-def test_claude_refresh_fallback_url(tmp_path):
-    from ai_usage_bridge.providers.claude import TOKEN_URLS
-    http = _FakeHttp({TOKEN_URLS[1]: _Resp(200, {"access_token": "new2", "expires_in": 3600})})
-    p = ClaudeProvider({"credentials_path": str(_expired_creds(tmp_path)), "refresh_token_enabled": True}, http)
-    p.fetch_raw()
-    assert http.posts == list(TOKEN_URLS) and http.gets == ["Bearer new2"]
-
-
-def test_claude_refresh_rejected(tmp_path):
-    from ai_usage_bridge.providers.claude import TOKEN_URLS
-    http = _FakeHttp({TOKEN_URLS[0]: _Resp(400, {"error": "invalid_grant"})})
-    path = _expired_creds(tmp_path)
+def test_claude_expired_access_token_is_not_renewed(tmp_path):
+    path = _creds(tmp_path, expires_ms=1000)
+    before = path.read_bytes()
+    http = _FakeHttp()
     p = ClaudeProvider({"credentials_path": str(path), "refresh_token_enabled": True}, http)
+    try:
+        p.fetch_raw()
+        raise AssertionError("debía fallar")
+    except TokenExpired as exc:
+        assert "Renovar Claude" in str(exc)
+    assert http.posts == [] and http.gets == [] and path.read_bytes() == before
+    assert p.overlay()["login_days_left"] > 19  # el vencimiento del login se publica igual
+
+
+def test_claude_login_expired_and_blank_token(tmp_path):
+    p = ClaudeProvider({"credentials_path": str(_creds(tmp_path, login_days=-1))}, _FakeHttp())
     try:
         p.fetch_raw()
         raise AssertionError("debía fallar")
     except TokenExpired as exc:
         assert "/login" in str(exc)
-    assert json.loads(path.read_text())["claudeAiOauth"]["accessToken"] == "old"
-    # No reintenta el mismo refresh token rechazado...
-    try:
-        p.fetch_raw()
-    except TokenExpired:
-        pass
-    assert len(http.posts) == 1
-    # ...pero sí uno nuevo (después de /login).
-    data = json.loads(path.read_text())
-    data["claudeAiOauth"]["refreshToken"] = "r-new"
-    path.write_text(json.dumps(data))
-    http.token_responses[TOKEN_URLS[0]] = _Resp(200, {"access_token": "fresh", "expires_in": 3600})
-    p.fetch_raw()
-    assert http.gets == ["Bearer fresh"]
-
-
-def test_claude_expired_without_refresh(tmp_path):
-    p = ClaudeProvider({"credentials_path": str(_expired_creds(tmp_path))}, _FakeHttp({}))
+    assert p.overlay()["login_days_left"] == 0.0
+    p = ClaudeProvider({"credentials_path": str(_creds(tmp_path, access=""))}, _FakeHttp())
     try:
         p.fetch_raw()
         raise AssertionError("debía fallar")
     except TokenExpired as exc:
-        assert "Configurar AI Usage Bridge" in str(exc)
+        assert "/login" in str(exc)
+
+
+def test_claude_401_message(tmp_path):
+    p = ClaudeProvider({"credentials_path": str(_creds(tmp_path))}, _FakeHttp(status=401))
+    try:
+        p.fetch_raw()
+        raise AssertionError("debía fallar")
+    except TokenExpired as exc:
+        assert "rechazó" in str(exc)
+
+
+def test_runner_publishes_login_expiry_on_error(tmp_path):
+    cfg = {"mqtt": {"host": ""}, "claude": {"credentials_path": str(_creds(tmp_path, expires_ms=1000))},
+           "codex": {"enabled": False}, "cursor": {"enabled": False}}
+    r = Runner(cfg, publish=False)
+    st = r.poll(r.providers[0])
+    assert st["status"] == "token_vencido" and st["login_days_left"] > 19
+
 
 
 def test_credentials_change_triggers_poll(tmp_path):
@@ -414,3 +420,21 @@ def test_pe_strip_signature():
     assert had and len(out) == len(body) and b"CCCC" not in out
     assert st.unpack_from("<II", out, opt + 112 + 32) == (0, 0)
     assert pes.strip_signature(out) == (out, False)
+
+
+def test_tray_claude_login_warning():
+    import datetime as dt
+    from ai_usage_bridge import tray_render as tr
+    now = dt.datetime.now(dt.timezone.utc)
+    item = {"label": "Claude", "status": "ok", "margin": 93.0, "h5_used": 3.0,
+            "h5_reset": (now + dt.timedelta(hours=2)).isoformat(), "week_used": 7.0,
+            "week_reset": (now + dt.timedelta(days=2)).isoformat(), "login_days_left": 2.4}
+    tip = tr.tooltip("claude", item, "Claude", stale=False, now=now)
+    assert "Login vence en 2 d" in tip and len(tip) <= tr.TIP_MAX and not tip.endswith("…")
+    assert tr.claude_alert(item)[0] == "por_vencer"
+    assert tr.claude_alert({**item, "login_days_left": 20}) is None
+    expired = {**item, "status": "token_vencido", "status_text": "token vencido", "margin": None}
+    assert "Renovar Claude" in tr.tooltip("claude", expired, None, stale=False, now=now)
+    assert tr.claude_alert(expired)[0] == "vencido"
+    # Codex y Cursor nunca muestran el aviso de Claude
+    assert "Renovar" not in tr.tooltip("codex", {**item, "label": "Codex"}, None, stale=False, now=now)

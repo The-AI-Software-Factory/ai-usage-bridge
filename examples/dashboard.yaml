@@ -64,42 +64,127 @@ views:
                 - **{{ ia | capitalize }}**: `{{ states(e) }}` — {{ state_attr(e, 'error') or 'sin detalle' }}
                 {%- endif %}
                 {%- endfor %}
-          - type: gauge
-            entity: sensor.ai_claude_margen
-            name: Claude
-            min: 0
-            max: 100
-            needle: true
-            severity:
-              red: 0
-              yellow: 20
-              green: 50
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: numeric_state
+                entity: sensor.ai_claude_dias_de_login
+                below: 3.01
+            card:
+              type: markdown
+              content: |
+                {%- set d = states('sensor.ai_claude_dias_de_login') | float(0) -%}
+                ### 🔑 El login de Claude Code {{ 'venció' if d <= 0 else ('vence hoy' if d < 1 else 'vence en ' ~ (d | round(0) | int) ~ ' días') }}
+                Renovalo cuando te quede cómodo: clic derecho en el ícono de Claude de la bandeja → **Renovar Claude**, o en una terminal `claude` y después `/login`.
+          # Claude: medidor si hay dato; si no, un recuadro "sin datos"
+          - type: conditional
             grid_options:
               columns: 12
-          - type: gauge
-            entity: sensor.ai_codex_margen
-            name: Codex
-            min: 0
-            max: 100
-            needle: true
-            severity:
-              red: 0
-              yellow: 20
-              green: 50
+            conditions:
+              - condition: numeric_state
+                entity: sensor.ai_claude_margen
+                above: -1
+            card:
+              type: gauge
+              entity: sensor.ai_claude_margen
+              name: Claude
+              min: 0
+              max: 100
+              needle: true
+              severity:
+                red: 0
+                yellow: 20
+                green: 50
+          - type: conditional
             grid_options:
               columns: 12
-          - type: gauge
-            entity: sensor.ai_cursor_margen
-            name: Cursor
-            min: 0
-            max: 100
-            needle: true
-            severity:
-              red: 0
-              yellow: 20
-              green: 50
+            conditions:
+              - condition: or
+                conditions:
+                  - condition: state
+                    entity: sensor.ai_claude_margen
+                    state: unknown
+                  - condition: state
+                    entity: sensor.ai_claude_margen
+                    state: unavailable
+            card:
+              type: markdown
+              content: |
+                ### Claude
+                **Sin datos** · {{ states('sensor.ai_claude_estado') | replace('_', ' ') }}
+          # Codex: medidor si hay dato; si no, un recuadro "sin datos"
+          - type: conditional
             grid_options:
               columns: 12
+            conditions:
+              - condition: numeric_state
+                entity: sensor.ai_codex_margen
+                above: -1
+            card:
+              type: gauge
+              entity: sensor.ai_codex_margen
+              name: Codex
+              min: 0
+              max: 100
+              needle: true
+              severity:
+                red: 0
+                yellow: 20
+                green: 50
+          - type: conditional
+            grid_options:
+              columns: 12
+            conditions:
+              - condition: or
+                conditions:
+                  - condition: state
+                    entity: sensor.ai_codex_margen
+                    state: unknown
+                  - condition: state
+                    entity: sensor.ai_codex_margen
+                    state: unavailable
+            card:
+              type: markdown
+              content: |
+                ### Codex
+                **Sin datos** · {{ states('sensor.ai_codex_estado') | replace('_', ' ') }}
+          # Cursor: medidor si hay dato; si no, un recuadro "sin datos"
+          - type: conditional
+            grid_options:
+              columns: 12
+            conditions:
+              - condition: numeric_state
+                entity: sensor.ai_cursor_margen
+                above: -1
+            card:
+              type: gauge
+              entity: sensor.ai_cursor_margen
+              name: Cursor
+              min: 0
+              max: 100
+              needle: true
+              severity:
+                red: 0
+                yellow: 20
+                green: 50
+          - type: conditional
+            grid_options:
+              columns: 12
+            conditions:
+              - condition: or
+                conditions:
+                  - condition: state
+                    entity: sensor.ai_cursor_margen
+                    state: unknown
+                  - condition: state
+                    entity: sensor.ai_cursor_margen
+                    state: unavailable
+            card:
+              type: markdown
+              content: |
+                ### Cursor
+                **Sin datos** · {{ states('sensor.ai_cursor_estado') | replace('_', ' ') }}
 
       # ------------------------------------------------------------------- Claude
       - type: grid
@@ -139,6 +224,8 @@ views:
                   entity: sensor.ai_claude_uso_semanal_opus
                   name: Semanal Opus
               - type: divider
+              - entity: sensor.ai_claude_vence_el_login
+                name: Vence el login
               - entity: sensor.ai_claude_ultima_lectura
                 name: Última lectura
 

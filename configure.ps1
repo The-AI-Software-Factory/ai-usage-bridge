@@ -15,7 +15,7 @@ param(
     [string]$MqttPassword,
     # Archivo con la contrasena (se borra despues de leerlo); evita pasarla por linea de comandos.
     [string]$MqttPasswordFile,
-    # "true"/"false": renovar automaticamente el token de Claude Code.
+    # Obsoleto desde 1.0.6 (el servicio ya no renueva el token de Claude); se acepta y se ignora.
     [string]$ClaudeRefresh,
     # URL que abre la app de bandeja al hacer clic ("-" para borrarla).
     [string]$DashboardUrl,
@@ -125,21 +125,6 @@ try {
         $newPass = if ($typed) { $typed } else { $curPass }
     }
 
-    # Renovacion del token de Claude Code
-    $curRefresh = (Get-TomlValue $text 'refresh_token_enabled') -eq 'true'
-    if ($ClaudeRefresh) {
-        $newRefresh = $ClaudeRefresh.Trim().TrimStart('=') -match '^(1|true|yes|si|s)$'
-    } elseif ($Unattended) {
-        $newRefresh = $curRefresh
-    } else {
-        Write-Host ''
-        Write-Host 'Claude: el token que se lee lo renueva Claude Code (terminal) solo cuando lo usas.'
-        Write-Host 'Si usas Claude desde la app de escritorio o la web, conviene que lo renueve el servicio.'
-        $def = if ($curRefresh) { 'S' } else { 'N' }
-        $ans = Read-Host "Renovar automaticamente el token de Claude? (s/n) [$def]"
-        $newRefresh = if ([string]::IsNullOrWhiteSpace($ans)) { $curRefresh } else { $ans.Trim() -match '^(s|si|y|yes|1|true)$' }
-    }
-
     # URL del dashboard para la app de bandeja
     $text = Add-TraySection $text
     $curUrl = Get-TomlValue $text 'dashboard_url'
@@ -157,7 +142,6 @@ try {
     if ($newUrl -and $newUrl -notmatch '^https?://') { throw "La URL del dashboard tiene que empezar con http:// o https://" }
     $text = Set-TomlLine $text 'dashboard_url' ('"' + (ConvertTo-TomlString $newUrl) + '"')
 
-    $text = Set-TomlLine $text 'refresh_token_enabled' $(if ($newRefresh) { 'true' } else { 'false' })
     $text = Set-TomlLine $text 'host' ('"' + (ConvertTo-TomlString $newHost) + '"')
     $text = Set-TomlLine $text 'port' ([string][int]$newPort)
     $text = Set-TomlLine $text 'username' ('"' + (ConvertTo-TomlString $newUser) + '"')

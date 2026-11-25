@@ -103,7 +103,7 @@ Get-FileHash .\AIUsageBridge-Setup.exe -Algorithm SHA256
 
 ### 2. Instalar
 
-**Setup.exe:** ejecutalo, aceptá la licencia, ingresá host o IP del broker, puerto (por defecto `1883`), usuario y contraseña (vacíos si el broker es anónimo), elegí si querés [renovar automáticamente el token de Claude](#mantener-actualizados-los-datos-de-claude), y terminá. Al actualizar, el asistente muestra la configuración actual.
+**Setup.exe:** ejecutalo, aceptá la licencia, ingresá host o IP del broker, puerto (por defecto `1883`), usuario y contraseña (vacíos si el broker es anónimo), la URL que abren los íconos de la bandeja (opcional), y terminá. Al actualizar, el asistente muestra la configuración actual.
 
 **MSI:** ejecutalo y, en la última pantalla, dejá marcado **"Configure the MQTT broker now"** para cargar los datos del broker.
 
@@ -131,13 +131,13 @@ Elijas el que elijas, el instalador:
 
 ```powershell
 # Setup.exe
-.\AIUsageBridge-Setup.exe /VERYSILENT /MQTTHOST=192.168.1.10 /MQTTPORT=1883 /MQTTUSER=homeassistant /MQTTPASSWORD=tu-contraseña /CLAUDEREFRESH=1 /DASHBOARDURL=http://192.168.1.10:8123/
+.\AIUsageBridge-Setup.exe /VERYSILENT /MQTTHOST=192.168.1.10 /MQTTPORT=1883 /MQTTUSER=homeassistant /MQTTPASSWORD=tu-contraseña /DASHBOARDURL=http://192.168.1.10:8123/
 
 # MSI
-msiexec /i AIUsageBridge.msi /qn MQTT_HOST=192.168.1.10 MQTT_PORT=1883 MQTT_USER=homeassistant MQTT_PASSWORD=tu-contraseña CLAUDE_REFRESH=1 DASHBOARD_URL=http://192.168.1.10:8123/
+msiexec /i AIUsageBridge.msi /qn MQTT_HOST=192.168.1.10 MQTT_PORT=1883 MQTT_USER=homeassistant MQTT_PASSWORD=tu-contraseña DASHBOARD_URL=http://192.168.1.10:8123/
 
 # Zip (desde un PowerShell como administrador, dentro de la carpeta descomprimida)
-.\install.ps1 -Unattended -MqttHost 192.168.1.10 -MqttPort 1883 -MqttUser homeassistant -MqttPassword 'tu-contraseña' -ClaudeRefresh true -DashboardUrl http://192.168.1.10:8123/
+.\install.ps1 -Unattended -MqttHost 192.168.1.10 -MqttPort 1883 -MqttUser homeassistant -MqttPassword 'tu-contraseña' -DashboardUrl http://192.168.1.10:8123/
 ```
 
 Lo que pasás por línea de comandos puede quedar visible para otros procesos mientras corre el instalador; en equipos compartidos, preferí el modo interactivo. Si no pasás el broker, el servicio se instala y espera hasta que ejecutes **Configurar AI Usage Bridge**.
@@ -161,6 +161,7 @@ Abrí **Configuración → Dispositivos y servicios → MQTT**. En unos segundos
 | Reset semanal (fecha y hora) | ✅ | ✅ | | `sensor.ai_codex_reset_semanal` |
 | Uso semanal Opus / Sonnet (%) | ✅ | | | `sensor.ai_claude_uso_semanal_sonnet` |
 | Créditos extra usados / Créditos | ✅ | ✅ | | `sensor.ai_codex_creditos` |
+| Vence el login / Días de login | ✅ | | | `sensor.ai_claude_vence_el_login` |
 | Uso incluido (%) | | | ✅ | `sensor.ai_cursor_uso_incluido` |
 | Uso modelos Cursor / otros modelos (%) | | | ✅ | `sensor.ai_cursor_uso_modelos_cursor` |
 | On‑demand usado / límite (USD) | | | ✅ | `sensor.ai_cursor_on_demand_usado` |
@@ -220,7 +221,7 @@ Además de Home Assistant, el servicio muestra **un ícono por IA en el área de
 - **Color:** verde desde 50 %, amarillo desde 20 %, rojo por debajo. Gris con `?` o `!` cuando no hay datos o el servicio no puede leer esa IA.
 - **Franja inferior:** identifica a la IA: naranja para Claude, azul para Codex, gris para Cursor.
 - **Al pasar el mouse:** uso y próximos resets, por ejemplo `Claude: 93 % libre ★ · 5 h: 3 % · reset 19:40 · Semana: 7 % · reset sáb 03:00`. La ★ marca el mejor destino.
-- **Clic:** abre la URL que configures (por ejemplo, tu dashboard de Home Assistant). **Clic derecho:** actualizar, configurar, logs, salir.
+- **Clic:** abre la URL que configures (por ejemplo, tu dashboard de Home Assistant). **Clic derecho:** actualizar, renovar Claude (en el ícono de Claude), configurar, logs, salir.
 
 Los íconos arrancan al iniciar sesión en Windows, para todos los usuarios de la PC, y funcionan aunque no uses MQTT ni Home Assistant. Solo leen `status.json`, un archivo que escribe el servicio con los números de uso y nada más (sin tokens ni contraseñas).
 
@@ -249,7 +250,6 @@ Restart-Service AIUsageBridge
 | `<servicio>.enabled` | `true` | Activa o desactiva `claude`, `codex` o `cursor` |
 | `<servicio>.interval_seconds` | 300 / 120 / 300 | Intervalo de consulta (Claude / Codex / Cursor) |
 | `claude.credentials_path` | `%USERPROFILE%\.claude\.credentials.json` | Credenciales de Claude Code |
-| `claude.refresh_token_enabled` | `true` con los instaladores | Permite que el servicio renueve el token de Claude Code (ver abajo) |
 | `codex.auth_path` | `%USERPROFILE%\.codex\auth.json` | Credenciales de Codex |
 | `cursor.state_db` | `%APPDATA%\Cursor\User\globalStorage\state.vscdb` | Base de estado local de Cursor |
 | `cursor.amounts_in_cents` | `true` | Cursor informa los montos on‑demand en centavos |
@@ -260,23 +260,18 @@ Restart-Service AIUsageBridge
 
 ### Mantener actualizados los datos de Claude
 
-El uso de Claude se lee con el login de Claude Code, cuyo token dura unas horas. **Claude Code (terminal) solo lo renueva cuando lo usás.** Si usás Claude sobre todo desde la app de escritorio o claude.ai, el token de `.credentials.json` queda viejo y el estado de Claude muestra `token_vencido`.
+El uso de Claude se lee con el login del propio Claude Code. **El bridge solo lo lee: nunca renueva ni reescribe el token de Claude Code.** Así no compite con Claude Code y respeta la [política de Anthropic sobre credenciales de suscripción](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use).
 
-Por eso los instaladores activan la **renovación automática** por defecto (pantalla *Claude* del asistente del Setup.exe, `/CLAUDEREFRESH=1`, o `CLAUDE_REFRESH=1` en el MSI). Se puede activar o desactivar después con **Configurar AI Usage Bridge**, o con `refresh_token_enabled` en `[claude]`.
+Vencen dos cosas:
 
-Cómo funciona:
-
-- El servicio renueva el token **solo cuando ya venció**, así no compite con una sesión activa de Claude Code.
-- El token nuevo se reescribe de forma atómica en el archivo de credenciales de Claude Code, conservando el resto de los campos, así Claude Code sigue funcionando.
-- Si Claude Code lo renovó antes, el servicio usa ese y no pisa nada.
-
-Si la renovación es rechazada (el refresh token guardado fue revocado o es muy viejo), el estado lo indica. Abrí una terminal, ejecutá `claude` y luego `/login` una vez; desde ahí el servicio mantiene el token renovado.
+- **El token de acceso** dura unas horas. Lo renueva Claude Code cuando lo usás. Si usás Claude sobre todo desde la app de escritorio o claude.ai, queda viejo y Claude muestra `token_vencido`. Para renovarlo, clic derecho en el ícono de Claude de la bandeja → **Renovar Claude**. Eso abre el Claude Code oficial en una terminal: renueva su propio token al iniciar, y salís con `/exit`.
+- **El login completo** dura unas cuatro semanas, por más que el token se renueve. El sensor **Vence el login** muestra cuándo termina. Desde tres días antes, el dashboard de ejemplo, el tooltip de la bandeja y una notificación de Windows te avisan para renovarlo con **Renovar Claude** → `/login` (o `claude` → `/login` en cualquier terminal).
 
 Los tokens de Codex y Cursor duran más y los renuevan sus propias apps; el bridge solo los lee.
 
 ## Actualizar
 
-Bajá la nueva versión y ejecutala igual que la primera vez (Setup.exe, MSI o zip). Se detiene el servicio, se reemplaza la app y se conserva tu `config.toml`. El asistente del Setup.exe aparece con tu configuración actual del broker y de Claude; dejá la contraseña vacía para conservar la guardada.
+Bajá la nueva versión y ejecutala igual que la primera vez (Setup.exe, MSI o zip). Se detiene el servicio, se reemplaza la app y se conserva tu `config.toml`. El asistente del Setup.exe aparece con tu configuración actual del broker y de la bandeja; dejá la contraseña vacía para conservar la guardada.
 
 Para cambiar el broker en cualquier momento, usá **menú Inicio → AI Usage Bridge → Configurar AI Usage Bridge**.
 
@@ -323,7 +318,7 @@ Si un proveedor cambió el formato de su respuesta, `--dump` muestra la forma nu
 - **Sin credenciales nuevas.** El bridge reutiliza las sesiones que Claude Code, Codex y Cursor ya guardan en tu PC.
 - **Login cifrado de Cursor.** Desde la 3.27, Cursor cifra su token con una clave protegida por tu usuario de Windows (DPAPI). El servicio lo descifra en memoria usando por un momento la identidad de tu sesión de Windows abierta, el mecanismo estándar de los servicios, así que solo puede leer Cursor mientras tengas la sesión iniciada. El token descifrado nunca se escribe en disco.
 - **Los tokens no salen de tu PC**, salvo hacia el proveedor que los emitió, por HTTPS. Nunca se publican en MQTT, ni se escriben en los logs, ni aparecen en la salida de `--dump`.
-- **Escrituras mínimas.** El único archivo que escribe fuera de su carpeta es el de credenciales de Claude Code, y solo con la renovación automática activada y el token ya vencido.
+- **Solo lectura.** El servicio nunca escribe fuera de su carpeta: no renueva ni modifica los logins de Claude Code, Codex ni Cursor.
 - **Config protegida.** `config.toml` solo lo pueden leer `SYSTEM` y los administradores.
 - **Corre como `LocalSystem`**, la cuenta por defecto de los servicios de Windows, para poder leer los archivos de tu perfil sin guardar tu contraseña de Windows.
 - MQTT viaja sin cifrar salvo que actives `tls`. Mantené el broker en una red de confianza.

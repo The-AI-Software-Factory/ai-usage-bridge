@@ -99,6 +99,7 @@ class Runner:
             state = json.loads(json.dumps(base)) if base else p.empty_state()
             state["status"] = status
             state.setdefault("attributes", {})["error"] = str(exc)[:300]
+        state.update(p.overlay())
         state["attributes"]["consultado"] = iso(started)
         rollover_windows(state, p.windows)
         state["margin"] = p.margin(state)

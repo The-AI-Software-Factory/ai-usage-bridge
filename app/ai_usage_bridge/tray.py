@@ -36,7 +36,9 @@ WM_DESTROY, WM_COMMAND, WM_TIMER, WM_NULL, WM_APP = 0x0002, 0x0111, 0x0113, 0x00
 WM_LBUTTONUP, WM_RBUTTONUP = 0x0202, 0x0205
 WM_TRAY = WM_APP + 1
 NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
-NIF_MESSAGE, NIF_ICON, NIF_TIP = 0x1, 0x2, 0x4
+NIF_MESSAGE, NIF_ICON, NIF_TIP, NIF_INFO = 0x1, 0x2, 0x4, 0x10
+NIIF_WARNING = 0x2
+CREATE_NEW_CONSOLE = 0x10
 IMAGE_ICON, LR_LOADFROMFILE = 1, 0x10
 SM_CXSMICON = 49
 TPM_RIGHTBUTTON, TPM_RETURNCMD = 0x2, 0x100
@@ -50,7 +52,19 @@ UIDS = {"claude": 1, "codex": 2, "cursor": 3}
 EXE_NAMES = {"claude": "AIUsage-Claude.exe", "codex": "AIUsage-Codex.exe", "cursor": "AIUsage-Cursor.exe"}
 DETACHED_PROCESS, CREATE_NEW_PROCESS_GROUP = 0x8, 0x200
 REFRESH_MS = 5000
-CMD_OPEN, CMD_REFRESH, CMD_CONFIG, CMD_LOGS, CMD_EXIT = 1, 2, 3, 4, 5
+CMD_OPEN, CMD_REFRESH, CMD_CONFIG, CMD_LOGS, CMD_EXIT, CMD_RENEW = 1, 2, 3, 4, 5, 6
+# Abre el Claude Code oficial para que renueve su propio login (el servicio nunca lo toca).
+RENEW_SCRIPT = (
+    "$d = Join-Path $env:USERPROFILE 'claude-login'; New-Item -ItemType Directory -Force $d | Out-Null; "
+    "Set-Location $d; "
+    "Write-Host 'AI Usage Bridge: se abre Claude Code para renovar tu sesion.' -ForegroundColor Cyan; "
+    "Write-Host 'Si te pide iniciar sesion, escribi /login. Cuando veas el prompt, sali con /exit.'; "
+    "Write-Host ''; "
+    "$c = (Get-Command claude -ErrorAction SilentlyContinue).Source; "
+    "if (-not $c) { $c = Join-Path $env:USERPROFILE '.local\\bin\\claude.exe' }; "
+    "if (Test-Path $c) { & $c } else { "
+    "Write-Host 'No encontre Claude Code. Instalalo con: irm https://claude.ai/install.ps1 | iex' -ForegroundColor Yellow }"
+)
 
 
 class GUID(ctypes.Structure):
@@ -190,6 +204,8 @@ class Tray:
             if ok:
                 self.shown[index] = key
                 self.rendered[index] = signature
+                if key == "claude":
+                    self._notify_claude(index, item, stale)
             else:
                 self.rendered.pop(index, None)  # la barra todavía no existe: se reintenta
 
@@ -264,12 +280,38 @@ class Tray:
             user32.DestroyIcon(handle)
 
     # ------------------------------------------------------------ acciones
+    def _notify_claude(self, uid: int, item: dict | None, stale: bool) -> None:
+        """Notificación de Windows cuando el login de Claude vence pronto o el token venció (una vez por día)."""
+        alert = None if stale else tray_render.claude_alert(item)
+        if not alert:
+            return
+        import datetime as _dt
+        mark = self.icon_dir / f"claude-alert-{alert[0]}.txt"
+        today = _dt.date.today().isoformat()
+        try:
+            if mark.read_text(encoding="utf-8").strip() == today:
+                return
+        except OSError:
+            pass
+        nid = self._nid(uid)
+        nid.uFlags = NIF_INFO
+        nid.szInfoTitle = "AI Usage Bridge · Claude"
+        nid.szInfo = alert[1][:255]
+        nid.dwInfoFlags = NIIF_WARNING
+        if shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(nid)):
+            try:
+                mark.write_text(today, encoding="utf-8")
+            except OSError:
+                pass
+
     def _menu(self) -> None:
         url = ((self.status or {}).get("tray") or {}).get("dashboard_url")
         menu = user32.CreatePopupMenu()
         user32.AppendMenuW(menu, MF_STRING if url else MF_GRAYED, CMD_OPEN,
                            "Abrir dashboard" if url else "Abrir dashboard (configurá la URL)")
         user32.AppendMenuW(menu, MF_STRING, CMD_REFRESH, "Actualizar")
+        if self.only == "claude":
+            user32.AppendMenuW(menu, MF_STRING, CMD_RENEW, "Renovar Claude… (abre Claude Code)")
         user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
         user32.AppendMenuW(menu, MF_STRING, CMD_CONFIG, "Configurar…")
         user32.AppendMenuW(menu, MF_STRING, CMD_LOGS, "Ver logs")
@@ -290,6 +332,9 @@ class Tray:
         elif cmd == CMD_REFRESH:
             self.status_mtime = None
             self.refresh(force=True)
+        elif cmd == CMD_RENEW:
+            subprocess.Popen(["powershell.exe", "-NoExit", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                              "-Command", RENEW_SCRIPT], creationflags=CREATE_NEW_CONSOLE)
         elif cmd == CMD_CONFIG:
             target = self.install_dir / "configure.cmd"
             if target.is_file():

@@ -8,7 +8,7 @@
 ; "Aplicaciones instaladas", desde donde se desinstala con uninstall.ps1).
 ;
 ; Instalacion silenciosa:
-;   AIUsageBridge-Setup.exe /VERYSILENT /MQTTHOST=192.168.1.10 /MQTTPORT=1883 /MQTTUSER=usuario /MQTTPASSWORD=clave /CLAUDEREFRESH=1 /DASHBOARDURL=http://192.168.1.10:8123/
+;   AIUsageBridge-Setup.exe /VERYSILENT /MQTTHOST=192.168.1.10 /MQTTPORT=1883 /MQTTUSER=usuario /MQTTPASSWORD=clave /DASHBOARDURL=http://192.168.1.10:8123/
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -69,10 +69,6 @@ es.DashboardUrl=URL del dashboard (por ejemplo http://192.168.1.10:8123/):
 es.MqttHostRequired=Ingresá el host o la IP del broker MQTT.
 es.MqttPortInvalid=El puerto tiene que ser un número entre 1 y 65535.
 es.MqttUpgrade=Se muestra la configuración actual; podés modificarla. Dejá la contraseña vacía para conservar la guardada.
-es.ClaudeTitle=Claude
-es.ClaudeSubtitle=Renovación del token de Claude
-es.ClaudeHelp=El uso de Claude se lee con el login de Claude Code. Ese token lo renueva Claude Code (terminal) solo cuando lo usás. Si usás Claude desde la app de escritorio o la web, marcá esta opción para que lo renueve el servicio. Si usás Claude Code en la terminal todos los días, podés dejarla desmarcada.
-es.ClaudeRefresh=Renovar automáticamente el token de Claude
 es.Installing=Instalando el servicio AI Usage Bridge...
 es.InstallFailed=La instalación del servicio falló. Revisá el log:%n%1
 en.MqttTitle=MQTT broker
@@ -90,10 +86,6 @@ en.DashboardUrl=Dashboard URL (for example http://192.168.1.10:8123/):
 en.MqttHostRequired=Enter the host or IP of the MQTT broker.
 en.MqttPortInvalid=The port must be a number between 1 and 65535.
 en.MqttUpgrade=Your current settings are shown; you can change them. Leave the password empty to keep the saved one.
-en.ClaudeTitle=Claude
-en.ClaudeSubtitle=Claude token renewal
-en.ClaudeHelp=Claude usage is read with the Claude Code login. Claude Code (terminal) only renews that token when you use it. If you mostly use Claude from the desktop app or the web, check this option so the service renews it. If you use Claude Code in the terminal every day, you can leave it unchecked.
-en.ClaudeRefresh=Renew the Claude token automatically
 en.Installing=Installing the AI Usage Bridge service...
 en.InstallFailed=The service installation failed. Check the log:%n%1
 
@@ -104,7 +96,6 @@ Source: "{#StageDir}\*"; DestDir: "{tmp}\payload"; Flags: recursesubdirs createa
 var
   MqttPage: TInputQueryWizardPage;
   TrayPage: TInputQueryWizardPage;
-  ClaudePage: TInputOptionWizardPage;
 
 function ConfigPath: String;
 begin
@@ -198,20 +189,10 @@ begin
   MqttPage.Values[3] := ExpandConstant('{param:MQTTPASSWORD|}');
 
 
-  ClaudePage := CreateInputOptionPage(MqttPage.ID,
-    CustomMessage('ClaudeTitle'), CustomMessage('ClaudeSubtitle'), CustomMessage('ClaudeHelp'), False, False);
-  ClaudePage.Add(CustomMessage('ClaudeRefresh'));
-
-  TrayPage := CreateInputQueryPage(ClaudePage.ID,
+  TrayPage := CreateInputQueryPage(MqttPage.ID,
     CustomMessage('TrayTitle'), CustomMessage('TraySubtitle'), CustomMessage('TrayHelp'));
   TrayPage.Add(CustomMessage('DashboardUrl'), False);
   TrayPage.Values[0] := ParamOrConfig('DASHBOARDURL', 'dashboard_url', '');
-  if ExpandConstant('{param:CLAUDEREFRESH|}') <> '' then
-    ClaudePage.Values[0] := ExpandConstant('{param:CLAUDEREFRESH|}') = '1'
-  else if IsUpgrade then
-    ClaudePage.Values[0] := LowerCase(TomlValue('refresh_token_enabled')) = 'true'
-  else
-    ClaudePage.Values[0] := True;
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
@@ -276,10 +257,6 @@ begin
     ' -InstallDir "' + ExpandConstant('{app}') + '"';
   if Clean(TrayPage.Values[0]) <> '' then
     Params := Params + ' -DashboardUrl "' + Clean(TrayPage.Values[0]) + '"';
-  if ClaudePage.Values[0] then
-    Params := Params + ' -ClaudeRefresh true'
-  else
-    Params := Params + ' -ClaudeRefresh false';
 
   { Sin host (solo posible en una actualizacion) se conserva la configuracion del broker. }
   PassFile := '';

@@ -16,6 +16,7 @@ GREEN, AMBER, RED, GRAY = (67, 160, 71), (255, 166, 0), (219, 68, 55), (97, 97, 
 BRAND = {"claude": (217, 119, 87), "codex": (90, 160, 255), "cursor": (190, 190, 190)}
 WEEKDAYS = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
 STALE_SECONDS = 20 * 60
+LOGIN_WARN_DAYS = 3  # Claude Code avisa con la misma anticipación
 TIP_MAX = 127  # límite de Windows para el tooltip de la bandeja
 
 
@@ -112,6 +113,12 @@ def tooltip(key: str, item: dict | None, best: str | None, stale: bool, now: dt.
         lines.append(f"Incluido: {_pct(item.get('included_used'))}" + (f" · hasta {end}" if end else ""))
         if item.get("ondemand_limit"):
             lines.append(f"On-demand: {item.get('ondemand_used') or 0:.2f} / {item['ondemand_limit']:.0f} USD")
+    days = item.get("login_days_left")
+    if key == "claude" and (item.get("status") == "token_vencido" or (days is not None and days <= LOGIN_WARN_DAYS)):
+        if item.get("status") == "token_vencido":
+            lines.append("Clic der. → Renovar Claude")
+        else:
+            lines.append(f"⚠ Login vence en {days:.0f} d · clic der. → Renovar")
     text = "\n".join(lines)
     return text if len(text) <= TIP_MAX else text[: TIP_MAX - 1] + "…"
 
@@ -122,3 +129,16 @@ def is_stale(status: dict | None, now: dt.datetime | None = None) -> bool:
     updated = parse_time(status.get("updated"))
     now = now or dt.datetime.now(dt.timezone.utc)
     return updated is None or (now - updated).total_seconds() > STALE_SECONDS
+
+
+def claude_alert(item: dict | None) -> tuple[str, str] | None:
+    """(clave, mensaje) para la notificación de Windows de Claude, o None."""
+    if not item:
+        return None
+    if item.get("status") == "token_vencido":
+        return ("vencido", "Claude no se puede leer: el token venció. Clic derecho en el ícono → Renovar Claude.")
+    days = item.get("login_days_left")
+    if days is not None and days <= LOGIN_WARN_DAYS:
+        return ("por_vencer", f"El login de Claude Code vence en {days:.0f} días. Renovalo cuando te quede cómodo: "
+                              "clic derecho en el ícono → Renovar Claude.")
+    return None
