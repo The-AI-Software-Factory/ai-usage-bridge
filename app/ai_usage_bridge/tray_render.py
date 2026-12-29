@@ -17,6 +17,8 @@ BRAND = {"claude": (217, 119, 87), "codex": (90, 160, 255), "cursor": (190, 190,
 WEEKDAYS = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
 STALE_SECONDS = 20 * 60
 LOGIN_WARN_DAYS = 3  # Claude Code avisa con la misma anticipación
+# IAs cuya sesión se renueva abriendo su app oficial desde la bandeja.
+RENEWABLE = {"claude": "Claude", "codex": "Codex"}
 TIP_MAX = 127  # límite de Windows para el tooltip de la bandeja
 
 
@@ -114,11 +116,10 @@ def tooltip(key: str, item: dict | None, best: str | None, stale: bool, now: dt.
         if item.get("ondemand_limit"):
             lines.append(f"On-demand: {item.get('ondemand_used') or 0:.2f} / {item['ondemand_limit']:.0f} USD")
     days = item.get("login_days_left")
-    if key == "claude" and (item.get("status") == "token_vencido" or (days is not None and days <= LOGIN_WARN_DAYS)):
-        if item.get("status") == "token_vencido":
-            lines.append("Clic der. → Renovar Claude")
-        else:
-            lines.append(f"⚠ Login vence en {days:.0f} d · clic der. → Renovar")
+    if key in RENEWABLE and item.get("status") == "token_vencido":
+        lines.append(f"Clic der. → Renovar {RENEWABLE[key]}")
+    elif key == "claude" and days is not None and days <= LOGIN_WARN_DAYS:
+        lines.append(f"⚠ Login vence en {days:.0f} d · clic der. → Renovar")
     text = "\n".join(lines)
     return text if len(text) <= TIP_MAX else text[: TIP_MAX - 1] + "…"
 
@@ -131,14 +132,19 @@ def is_stale(status: dict | None, now: dt.datetime | None = None) -> bool:
     return updated is None or (now - updated).total_seconds() > STALE_SECONDS
 
 
-def claude_alert(item: dict | None) -> tuple[str, str] | None:
-    """(clave, mensaje) para la notificación de Windows de Claude, o None."""
-    if not item:
+def renew_alert(key: str, item: dict | None) -> tuple[str, str] | None:
+    """(clave, mensaje) para la notificación de Windows de una IA renovable, o None."""
+    if not item or key not in RENEWABLE:
         return None
+    name = RENEWABLE[key]
     if item.get("status") == "token_vencido":
-        return ("vencido", "Claude no se puede leer: el token venció. Clic derecho en el ícono → Renovar Claude.")
+        return ("vencido", f"{name} no se puede leer: el token venció. Clic derecho en el ícono → Renovar {name}.")
     days = item.get("login_days_left")
-    if days is not None and days <= LOGIN_WARN_DAYS:
+    if key == "claude" and days is not None and days <= LOGIN_WARN_DAYS:
         return ("por_vencer", f"El login de Claude Code vence en {days:.0f} días. Renovalo cuando te quede cómodo: "
                               "clic derecho en el ícono → Renovar Claude.")
     return None
+
+
+def claude_alert(item: dict | None) -> tuple[str, str] | None:
+    return renew_alert("claude", item)

@@ -438,3 +438,47 @@ def test_tray_claude_login_warning():
     assert tr.claude_alert(expired)[0] == "vencido"
     # Codex y Cursor nunca muestran el aviso de Claude
     assert "Renovar" not in tr.tooltip("codex", {**item, "label": "Codex"}, None, stale=False, now=now)
+
+
+def test_failing_provider_is_never_recommended(tmp_path):
+    """Caso real: Codex con el token vencido y la ventana ya reseteada no debe figurar al 100 %."""
+    cfg = {"mqtt": {"host": ""}, "claude": {"enabled": False}, "cursor": {"enabled": False},
+           "codex": {"auth_path": str(tmp_path / "auth.json")}}
+    r = Runner(cfg, publish=False)
+    p = r.providers[0]
+    # Última lectura buena con la ventana de 5 h ya vencida (la estimación la llevaría a 0 % de uso).
+    r.last_good["codex"] = {**p.empty_state(), "status": "ok", "h5_used": 80.0, "h5_reset": PAST,
+                            "week_used": 9.0, "week_reset": PAST, "attributes": {}}
+
+    def expired():
+        raise TokenExpired("El token de Codex venció")
+
+    p.fetch_raw = expired
+    st = r.poll(p)
+    assert st["status"] == "token_vencido" and st["margin"] is None
+    assert st["h5_used"] == 0.0  # el uso se sigue estimando, pero no se usa para recomendar
+    from ai_usage_bridge import summary as sm
+    s = sm.build_summary({"codex": st, "cursor": {"status": "ok", "margin": 73.1}})
+    assert s["best"] == "Cursor" and "Codex" not in s["ranking"]
+    # rate_limited con lectura reciente sí cuenta
+    assert Runner._trusted({"status": "rate_limited", "last_success": FUTURE}) is True
+    assert Runner._trusted({"status": "rate_limited", "last_success": PAST}) is False
+
+
+def test_codex_token_expiry_and_renew_hints(tmp_path):
+    from ai_usage_bridge import tray_render as tr
+    auth = tmp_path / "auth.json"
+    exp = int(time.time()) - 3600
+    auth.write_text(json.dumps({"tokens": {"access_token": _jwt({"exp": exp}), "account_id": "acc"}}))
+    before = auth.read_bytes()
+    p = CodexProvider({"auth_path": str(auth)}, S)
+    try:
+        p.fetch_raw()
+        raise AssertionError("debía fallar")
+    except TokenExpired as exc:
+        assert "Renovar Codex" in str(exc)
+    assert p.overlay()["token_expires"] and auth.read_bytes() == before  # solo lectura
+    item = {"label": "Codex", "status": "token_vencido", "status_text": "token vencido", "margin": None}
+    assert "Renovar Codex" in tr.tooltip("codex", item, None, stale=False)
+    assert tr.renew_alert("codex", item)[0] == "vencido"
+    assert tr.renew_alert("cursor", {**item, "label": "Cursor"}) is None

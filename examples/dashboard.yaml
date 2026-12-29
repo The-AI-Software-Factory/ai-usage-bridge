@@ -255,6 +255,8 @@ views:
               - type: divider
               - entity: sensor.ai_codex_creditos
                 name: Créditos
+              - entity: sensor.ai_codex_vence_el_token
+                name: Vence el token
               - entity: sensor.ai_codex_ultima_lectura
                 name: Última lectura
 

@@ -53,18 +53,27 @@ EXE_NAMES = {"claude": "AIUsage-Claude.exe", "codex": "AIUsage-Codex.exe", "curs
 DETACHED_PROCESS, CREATE_NEW_PROCESS_GROUP = 0x8, 0x200
 REFRESH_MS = 5000
 CMD_OPEN, CMD_REFRESH, CMD_CONFIG, CMD_LOGS, CMD_EXIT, CMD_RENEW = 1, 2, 3, 4, 5, 6
-# Abre el Claude Code oficial para que renueve su propio login (el servicio nunca lo toca).
-RENEW_SCRIPT = (
-    "$d = Join-Path $env:USERPROFILE 'claude-login'; New-Item -ItemType Directory -Force $d | Out-Null; "
-    "Set-Location $d; "
-    "Write-Host 'AI Usage Bridge: se abre Claude Code para renovar tu sesion.' -ForegroundColor Cyan; "
-    "Write-Host 'Si te pide iniciar sesion, escribi /login. Cuando veas el prompt, sali con /exit.'; "
-    "Write-Host ''; "
-    "$c = (Get-Command claude -ErrorAction SilentlyContinue).Source; "
-    "if (-not $c) { $c = Join-Path $env:USERPROFILE '.local\\bin\\claude.exe' }; "
-    "if (Test-Path $c) { & $c } else { "
-    "Write-Host 'No encontre Claude Code. Instalalo con: irm https://claude.ai/install.ps1 | iex' -ForegroundColor Yellow }"
-)
+# Abren la app oficial de cada IA para que renueve su propio login (el servicio nunca lo toca).
+def renew_script(key: str) -> str:
+    app = {"claude": ("Claude Code", "claude", "'.local\\bin\\claude.exe'",
+                      "Si te pide iniciar sesion, escribi /login. Cuando veas el prompt, sali con /exit.",
+                      "irm https://claude.ai/install.ps1 | iex"),
+           "codex": ("Codex", "codex", "'AppData\\Roaming\\npm\\codex.cmd'",
+                     "Si te pide iniciar sesion, elegi Sign in with ChatGPT. Cuando veas el prompt, sali con /quit.",
+                     "npm install -g @openai/codex")}[key]
+    title, cmd, fallback, hint, install = app
+    return (
+        "$d = Join-Path $env:USERPROFILE 'claude-login'; New-Item -ItemType Directory -Force $d | Out-Null; "
+        "Set-Location $d; "
+        f"Write-Host 'AI Usage Bridge: se abre {title} para renovar tu sesion.' -ForegroundColor Cyan; "
+        f"Write-Host '{hint}'; Write-Host ''; "
+        f"$c = (Get-Command {cmd} -ErrorAction SilentlyContinue).Source; "
+        f"if (-not $c) {{ $c = Join-Path $env:USERPROFILE {fallback} }}; "
+        "if (Test-Path $c) { & $c } else { "
+        f"Write-Host 'No encontre {title}. Instalalo con: {install}' -ForegroundColor Yellow }}"
+    )
+
+
 
 
 class GUID(ctypes.Structure):
@@ -204,8 +213,8 @@ class Tray:
             if ok:
                 self.shown[index] = key
                 self.rendered[index] = signature
-                if key == "claude":
-                    self._notify_claude(index, item, stale)
+                if key in tray_render.RENEWABLE:
+                    self._notify_renew(index, key, item, stale)
             else:
                 self.rendered.pop(index, None)  # la barra todavía no existe: se reintenta
 
@@ -280,13 +289,13 @@ class Tray:
             user32.DestroyIcon(handle)
 
     # ------------------------------------------------------------ acciones
-    def _notify_claude(self, uid: int, item: dict | None, stale: bool) -> None:
+    def _notify_renew(self, uid: int, key: str, item: dict | None, stale: bool) -> None:
         """Notificación de Windows cuando el login de Claude vence pronto o el token venció (una vez por día)."""
-        alert = None if stale else tray_render.claude_alert(item)
+        alert = None if stale else tray_render.renew_alert(key, item)
         if not alert:
             return
         import datetime as _dt
-        mark = self.icon_dir / f"claude-alert-{alert[0]}.txt"
+        mark = self.icon_dir / f"{key}-alert-{alert[0]}.txt"
         today = _dt.date.today().isoformat()
         try:
             if mark.read_text(encoding="utf-8").strip() == today:
@@ -295,7 +304,7 @@ class Tray:
             pass
         nid = self._nid(uid)
         nid.uFlags = NIF_INFO
-        nid.szInfoTitle = "AI Usage Bridge · Claude"
+        nid.szInfoTitle = f"AI Usage Bridge · {tray_render.RENEWABLE[key]}"
         nid.szInfo = alert[1][:255]
         nid.dwInfoFlags = NIIF_WARNING
         if shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(nid)):
@@ -310,8 +319,10 @@ class Tray:
         user32.AppendMenuW(menu, MF_STRING if url else MF_GRAYED, CMD_OPEN,
                            "Abrir dashboard" if url else "Abrir dashboard (configurá la URL)")
         user32.AppendMenuW(menu, MF_STRING, CMD_REFRESH, "Actualizar")
-        if self.only == "claude":
-            user32.AppendMenuW(menu, MF_STRING, CMD_RENEW, "Renovar Claude… (abre Claude Code)")
+        if self.only in tray_render.RENEWABLE:
+            name = tray_render.RENEWABLE[self.only]
+            app = "Claude Code" if self.only == "claude" else name
+            user32.AppendMenuW(menu, MF_STRING, CMD_RENEW, f"Renovar {name}… (abre {app})")
         user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
         user32.AppendMenuW(menu, MF_STRING, CMD_CONFIG, "Configurar…")
         user32.AppendMenuW(menu, MF_STRING, CMD_LOGS, "Ver logs")
@@ -334,7 +345,7 @@ class Tray:
             self.refresh(force=True)
         elif cmd == CMD_RENEW:
             subprocess.Popen(["powershell.exe", "-NoExit", "-NoProfile", "-ExecutionPolicy", "Bypass",
-                              "-Command", RENEW_SCRIPT], creationflags=CREATE_NEW_CONSOLE)
+                              "-Command", renew_script(self.only)], creationflags=CREATE_NEW_CONSOLE)
         elif cmd == CMD_CONFIG:
             target = self.install_dir / "configure.cmd"
             if target.is_file():

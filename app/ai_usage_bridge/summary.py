@@ -21,7 +21,7 @@ def build_summary(states: dict[str, dict], min_margin: float = 5.0) -> dict:
     margins = {
         key: st.get("margin")
         for key, st in states.items()
-        if st.get("margin") is not None and st.get("status") != "sin_credenciales"
+        if st.get("margin") is not None
     }
     ordered = sorted(margins.items(), key=lambda kv: kv[1], reverse=True)
     best_key, best_margin = ordered[0] if ordered else (None, None)

@@ -19,9 +19,10 @@ from . import __version__, statusfile, summary
 from .providers import build_providers
 from .providers.base import Provider, ProviderError, RateLimited
 from .publisher import Publisher
-from .util import iso, now_utc, redact, rollover_windows
+from .util import iso, now_utc, parse_time, redact, rollover_windows
 
 log = logging.getLogger("ai_usage_bridge")
+TRUST_SECONDS = 30 * 60  # con rate_limited, se confía en la última lectura por 30 minutos
 
 
 def load_config(path: Path) -> dict:
@@ -75,6 +76,16 @@ class Runner:
         state = self.states.get(p.key) or {}
         return changed and state.get("status") not in (None, "ok")
 
+    @staticmethod
+    def _trusted(state: dict) -> bool:
+        """Datos de uso confiables: lectura ok, o limitada por el proveedor pero reciente."""
+        if state.get("status") == "ok":
+            return True
+        if state.get("status") == "rate_limited":
+            last = parse_time(state.get("last_success"))
+            return last is not None and (now_utc() - last).total_seconds() < TRUST_SECONDS
+        return False
+
     def poll(self, p: Provider) -> dict:
         started = now_utc()
         delay = p.interval
@@ -102,7 +113,9 @@ class Runner:
         state.update(p.overlay())
         state["attributes"]["consultado"] = iso(started)
         rollover_windows(state, p.windows)
-        state["margin"] = p.margin(state)
+        # El margen solo se publica con datos confiables: si la IA no se puede leer, los
+        # últimos valores (o la estimación por reset) no sirven para repartir trabajo.
+        state["margin"] = p.margin(state) if self._trusted(state) else None
         self.states[p.key] = state
         self.next_run[p.key] = time.monotonic() + delay
         return state

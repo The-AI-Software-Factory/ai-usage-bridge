@@ -2,7 +2,7 @@
 
 Usa el endpoint interno que consulta Codex, con el token de
 %USERPROFILE%\\.codex\\auth.json. No es una API pública. Solo lectura: el token lo
-renueva Codex cuando lo usás.
+renueva Codex cuando lo usás (o desde "Renovar Codex" en la bandeja).
 """
 
 from __future__ import annotations
@@ -40,14 +40,24 @@ class CodexProvider(Provider):
         pct_entity("week_used", "Uso semanal", "mdi:calendar-week"),
         ts_entity("week_reset", "Reset semanal"),
         {"key": "credits", "name": "Créditos", "state_class": "measurement", "icon": "mdi:cash"},
+        ts_entity("token_expires", "Vence el token", "mdi:account-clock"),
         *COMMON_ENTITIES,
     ]
+
+    def __init__(self, cfg: dict, http):
+        super().__init__(cfg, http)
+        self._token_expires = None
 
     @property
     def path(self) -> Path:
         return Path(os.path.expandvars(self.cfg.get("auth_path", "")))
 
+    def overlay(self) -> dict:
+        """Vencimiento del token de Codex (se publica aunque la lectura falle)."""
+        return {"token_expires": iso(self._token_expires)}
+
     def fetch_raw(self) -> dict:
+        self._token_expires = None
         if not self.path.is_file():
             raise CredentialsMissing(f"No existe {self.path}. ¿Codex está instalado y logueado con ChatGPT?")
         data = json.loads(self.path.read_text(encoding="utf-8"))
@@ -60,8 +70,11 @@ class CodexProvider(Provider):
             claims = jwt_claims(tokens.get("id_token") or token)
             account_id = (claims.get("https://api.openai.com/auth") or {}).get("chatgpt_account_id")
         exp = jwt_claims(token).get("exp")
+        self._token_expires = parse_time(exp) if exp else None
         if exp and float(exp) < time.time() + 60:
-            raise TokenExpired("El token de Codex venció. Abrí Codex para que lo renueve.")
+            raise TokenExpired(
+                "El token de Codex venció: abrí Codex (o 'Renovar Codex' en la bandeja) para que lo renueve"
+            )
 
         headers = {
             "Authorization": f"Bearer {token}",

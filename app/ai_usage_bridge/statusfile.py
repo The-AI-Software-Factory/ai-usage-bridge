@@ -21,7 +21,7 @@ FIELDS = (
     "status", "margin", "plan", "last_success",
     "h5_used", "h5_reset", "week_used", "week_reset",
     "included_used", "cycle_reset", "ondemand_used", "ondemand_limit",
-    "login_expires", "login_days_left",
+    "login_expires", "login_days_left", "token_expires",
 )
 LABELS = {"claude": "Claude", "codex": "Codex", "cursor": "Cursor"}
 STATUS_TEXT = {

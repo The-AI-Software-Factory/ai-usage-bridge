@@ -165,6 +165,7 @@ Open **Settings → Devices & services → MQTT**. Four new devices appear withi
 | Uso semanal Opus / Sonnet (%) | ✅ | | | `sensor.ai_claude_uso_semanal_sonnet` |
 | Créditos extra usados / Créditos | ✅ | ✅ | | `sensor.ai_codex_creditos` |
 | Vence el login / Días de login | ✅ | | | `sensor.ai_claude_vence_el_login` |
+| Vence el token | | ✅ | | `sensor.ai_codex_vence_el_token` |
 | Uso incluido (included usage, %) | | | ✅ | `sensor.ai_cursor_uso_incluido` |
 | Uso modelos Cursor / otros modelos (%) | | | ✅ | `sensor.ai_cursor_uso_modelos_cursor` |
 | On‑demand usado / límite (USD) | | | ✅ | `sensor.ai_cursor_on_demand_usado` |
@@ -175,7 +176,7 @@ Open **Settings → Devices & services → MQTT**. Four new devices appear withi
 
 Exact entity IDs depend on your Home Assistant language and on any existing entities, so check them under the device page.
 
-**Margen** (headroom) is what's left in the tightest window: `100 − max(5‑hour %, weekly %)` for Claude and Codex, and `100 − included %` for Cursor.
+**Margen** is published only while the AI can be read; if it can't (expired token, no session…), it's `unknown`, the AI is left out of **Mejor destino**, and the dashboard example shows *Sin datos*. It's what's left in the tightest window: `100 − max(5‑hour %, weekly %)` for Claude and Codex, and `100 − included %` for Cursor.
 
 ### Summary sensors (device "AI Resumen")
 
@@ -224,7 +225,7 @@ Besides Home Assistant, the service shows **one icon per AI in the Windows notif
 - **Color:** green from 50 %, amber from 20 %, red below. Gray with `?` or `!` when there's no data or the service can't read that AI.
 - **Bottom strip:** identifies the AI: orange for Claude, blue for Codex, gray for Cursor.
 - **Tooltip:** usage and next resets, for example `Claude: 93 % libre ★ · 5 h: 3 % · reset 19:40 · Semana: 7 % · reset sáb 03:00`. The ★ marks the best target.
-- **Click:** opens the URL you set (for example, your Home Assistant dashboard). **Right‑click:** refresh, renew Claude (on the Claude icon), configure, logs, exit.
+- **Click:** opens the URL you set (for example, your Home Assistant dashboard). **Right‑click:** refresh, renew Claude or Codex (on their icons), configure, logs, exit.
 
 The icons start when you sign in to Windows, for every user of the PC, and work even without MQTT or Home Assistant. They only read `status.json`, a file the service writes with the usage numbers and nothing else (no tokens or passwords).
 
@@ -270,7 +271,9 @@ Two things expire:
 - **The access token** lasts a few hours. Claude Code renews it when you use it. If you mostly use Claude from the desktop app or claude.ai, it goes stale and Claude shows `token_vencido`. To renew it, right‑click the Claude tray icon → **Renovar Claude**. That opens the official Claude Code in a terminal; it renews its own token on startup, and you exit with `/exit`.
 - **The login itself** lasts about four weeks, however often the token is renewed. The **Vence el login** sensor shows when it ends. From three days before, the dashboard example, the tray tooltip and a Windows notification remind you to renew it with **Renovar Claude** → `/login` (or `claude` → `/login` in any terminal).
 
-Codex and Cursor tokens are long‑lived and are renewed by their own apps; the bridge only reads them.
+**Codex** works the same way: it renews its token when you use it (when the last renewal is older than about 8 days). If you haven't opened Codex for a while, Codex shows `token_vencido`; right‑click the Codex tray icon → **Renovar Codex** opens the official Codex, which renews it on startup, and you exit with `/quit`.
+
+**Cursor** keeps its session fresh while the app is installed and signed in; the bridge only reads it.
 
 ## Updating
 
