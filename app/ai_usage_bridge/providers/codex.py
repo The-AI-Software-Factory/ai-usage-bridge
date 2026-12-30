@@ -83,7 +83,7 @@ class CodexProvider(Provider):
         }
         if account_id:
             headers["chatgpt-account-id"] = account_id
-        resp = self.http.get(USAGE_URL, headers=headers, timeout=self.timeout)
+        resp = self.http_get(USAGE_URL, headers=headers)
         return {"usage": check_response(resp, "Codex")}
 
     @staticmethod

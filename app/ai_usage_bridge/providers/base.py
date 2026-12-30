@@ -72,6 +72,21 @@ class Provider:
         state["attributes"] = {}
         return state
 
+    def http_get(self, url: str, headers: dict) -> requests.Response:
+        """GET con una conexión nueva y un reintento si se corta.
+
+        Entre lecturas pasan minutos y el servidor cierra la conexión inactiva; si se
+        reutiliza, la lectura falla con RemoteDisconnected.
+        """
+        self.http.close()  # descarta las conexiones guardadas; la sesión sigue sirviendo
+        try:
+            return self.http.get(url, headers=headers, timeout=self.timeout)
+        except requests.Timeout:
+            raise
+        except requests.ConnectionError:
+            self.http.close()
+            return self.http.get(url, headers=headers, timeout=self.timeout)
+
     def fetch_raw(self) -> dict:
         raise NotImplementedError
 

@@ -137,7 +137,7 @@ class CursorProvider(Provider):
         exp = jwt_claims(token).get("exp")
         if exp and float(exp) < time.time() + 60:
             raise TokenExpired("El token de Cursor venció. Abrí Cursor para que lo renueve.")
-        resp = self.http.get(
+        resp = self.http_get(
             SUMMARY_URL,
             headers={
                 "Cookie": f"WorkosCursorSessionToken={user_id}%3A%3A{token}",
@@ -146,7 +146,6 @@ class CursorProvider(Provider):
                 "Referer": "https://cursor.com/dashboard",
                 "User-Agent": self.cfg.get("user_agent", BROWSER_UA),
             },
-            timeout=self.timeout,
         )
         return {"usage": check_response(resp, "Cursor")}
 

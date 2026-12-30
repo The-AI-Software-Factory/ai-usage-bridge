@@ -99,7 +99,7 @@ class ClaudeProvider(Provider):
         expires = parse_time(oauth.get("expiresAt"))
         if expires is not None and expires.timestamp() < now + 60:
             raise TokenExpired(f"El token de Claude Code venció ({expires.astimezone():%d/%m %H:%M}): {RENEW_HINT}")
-        resp = self.http.get(
+        resp = self.http_get(
             USAGE_URL,
             headers={
                 "Authorization": f"Bearer {token}",
@@ -107,7 +107,6 @@ class ClaudeProvider(Provider):
                 "Accept": "application/json",
                 "User-Agent": self.cfg.get("user_agent", "ai-usage-bridge/1.0"),
             },
-            timeout=self.timeout,
         )
         if resp.status_code == 401:
             raise TokenExpired(f"Claude rechazó el token de Claude Code: {RENEW_HINT}")

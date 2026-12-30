@@ -146,6 +146,9 @@ class _Resp:
 
 
 class _FakeHttp:
+    def close(self):
+        pass
+
     def __init__(self, status=200):
         self.status = status
         self.posts, self.gets = [], []
@@ -482,3 +485,75 @@ def test_codex_token_expiry_and_renew_hints(tmp_path):
     assert "Renovar Codex" in tr.tooltip("codex", item, None, stale=False)
     assert tr.renew_alert("codex", item)[0] == "vencido"
     assert tr.renew_alert("cursor", {**item, "label": "Cursor"}) is None
+
+
+def _keepalive_server(drop_first=0):
+    """Servidor que responde keep-alive y corta sin responder el segundo pedido de cada conexión."""
+    import http.server
+    import threading
+    seen = {"connections": 0}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def setup(self):
+            super().setup()
+            seen["connections"] += 1
+            self.served = seen["connections"] <= drop_first
+
+        def do_GET(self):
+            if self.served:
+                self.close_connection = True
+                return
+            self.served = True
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_port}/", seen
+
+
+def _local_session():
+    s = requests.Session()
+    s.trust_env = False
+    return s
+
+
+def test_reads_do_not_reuse_idle_connections():
+    server, url, seen = _keepalive_server()
+    try:
+        # Sin el arreglo: la segunda lectura reutiliza la conexión y falla.
+        raw = _local_session()
+        assert raw.get(url, timeout=5).ok
+        with pytest.raises(requests.ConnectionError):
+            raw.get(url, timeout=5)
+        p = ClaudeProvider({}, _local_session())
+        before = seen["connections"]
+        assert all(p.http_get(url, {}).ok for _ in range(4))
+        assert seen["connections"] - before == 4  # una por lectura, sin reintentos
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.parametrize("drops,ok", [(1, True), (2, False)])
+def test_dropped_connection_is_retried_once(drops, ok):
+    server, url, seen = _keepalive_server(drop_first=drops)
+    try:
+        p = CursorProvider({}, _local_session())
+        if ok:
+            assert p.http_get(url, {}).ok
+        else:
+            with pytest.raises(requests.ConnectionError):
+                p.http_get(url, {})
+        assert seen["connections"] == 2
+    finally:
+        server.shutdown()
+        server.server_close()
